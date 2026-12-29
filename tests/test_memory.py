@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from triage import delivery, memory
+from triage.comment import plain
 
 
 def test_same_commit_history_and_feedback(tmp_path, monkeypatch):
@@ -74,7 +75,7 @@ def test_same_commit_history_and_feedback(tmp_path, monkeypatch):
 
         monkeypatch.setattr(delivery, "github", github)
         assert "Posted escalated" in delivery.handle(repo, event)
-        assert all(value in bodies[0] for value in [node, "/attempts/1", "/attempts/2"])
+        assert all(value in bodies[0] for value in [plain(node), "/attempts/1", "/attempts/2"])
         with memory.connect() as db:
             memory.feedback(db, key, "integration-test", "incorrect", "Initial rating")
             memory.feedback(db, key, "integration-test", "correct", "Both executions verified")
@@ -87,3 +88,4 @@ def test_same_commit_history_and_feedback(tmp_path, monkeypatch):
         with memory.connect() as db:
             for table in ("triage_feedback", "triage_case", "triage_run"):
                 db.execute(f"DELETE FROM {table} WHERE repo=%s", (repo,))
+

@@ -132,7 +132,9 @@ def mixed_failures(db, key, sha):
     rows = db.execute("""SELECT nodeid FROM triage_case WHERE
         (repo,run_id,attempt)=(%s,%s,%s) AND outcome='failure' ORDER BY nodeid""", key)
     results = [history(db, key[0], sha, node) for (node,) in rows.fetchall()]
-    return [result for result in results if result["mixed"]]
+    return [result for result in results if any(
+        row["outcome"] == "passed" and (row["run"], row["attempt"]) != key[1:]
+        for row in result["observations"])]
 
 
 def main():
@@ -166,3 +168,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
