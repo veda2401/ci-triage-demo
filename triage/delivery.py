@@ -39,12 +39,37 @@ def handle(repo, event):
     evidence = investigate(repo, run_id)
     if evidence["attempt"] != attempt or evidence["head_sha"] != run["head_sha"]:
         return "Skipped superseded evidence"
-    review = diagnose(evidence, "qwen2.5:1.5b")
+    key = (repo, run_id, attempt)
+    mixed = []
+    if os.getenv("TRIAGE_DATABASE_URL"):
+        from triage import memory
+        with memory.connect() as db:
+            mixed = memory.mixed_failures(db, key, run["head_sha"])
+    if mixed:
+        review = {"verdict": "escalated", "run_url": evidence["run_url"],
+                  "reason": "The same test passed and failed in separate executions of this commit. "
+                            "Run history alone cannot establish the cause.", "history": mixed}
+    else:
+        review = diagnose(evidence, "qwen2.5:1.5b")
+    if os.getenv("TRIAGE_DATABASE_URL"):
+        with memory.connect() as db:
+            memory.save_diagnosis(db, key, {"review": review, "evidence": evidence})
     check = ("Reproduce the cited assertion at the tested commit. Revert the cited change "
              "locally and rerun the failing test to check whether it explains the failure."
              if review["verdict"] == "accepted" else
              "Open the failed job and inspect its first error alongside the PR diff.")
-    body = format_comment(review, check) + "\n" + marker
+    if mixed:
+        samples = mixed[0]["observations"]
+        failures = [s for s in samples if s["outcome"] == "failure" and
+                    (s["run"], s["attempt"]) == (run_id, attempt)]
+        passes = [s for s in samples if s["outcome"] == "passed" and
+                  (s["run"], s["attempt"]) != (run_id, attempt)]
+        if passes and failures:
+            check = f"Compare the setup, inputs and test order for {mixed[0]['test']} across these executions."
+    body = format_comment(review, check)
+    if mixed and passes and failures:
+        body += f"\n[Passing execution]({passes[-1]['url']}) | [Failing execution]({failures[-1]['url']})\n"
+    body += "\n" + marker
     if previous_id:
         endpoint = f"repos/{repo}/issues/comments/{previous_id}"
     method = "PATCH" if previous_id else "POST"
@@ -55,4 +80,5 @@ def handle(repo, event):
 if __name__ == "__main__":
     payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     print(handle(os.environ["GITHUB_REPOSITORY"], payload))
+
 

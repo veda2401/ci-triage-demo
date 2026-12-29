@@ -10,7 +10,41 @@ permissions:
   pull-requests: write
 
 jobs:
+  memory:
+    if: contains(fromJSON('["push","pull_request"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check memory configuration
+        id: config
+        env:
+          DATABASE_URL: ${{ secrets.TRIAGE_DATABASE_URL }}
+        run: |
+          if [[ -n "$DATABASE_URL" ]]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else echo "PostgreSQL memory is unconfigured"; fi
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.config.outputs.enabled == 'true'
+        with:
+          python-version: '3.12'
+      - if: steps.config.outputs.enabled == 'true'
+        run: python -m pip install 'psycopg[binary]>=3.2,<4' defusedxml==0.7.1
+      - name: Store observed test outcomes
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          TRIAGE_DATABASE_URL: ${{ secrets.TRIAGE_DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python -m triage.memory ingest "$GITHUB_REPOSITORY" "$SOURCE_RUN" "$SOURCE_ATTEMPT"
+
   review:
+    needs: memory
     if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -40,5 +74,7 @@ jobs:
       - name: Investigate, review and post once
         env:
           GH_TOKEN: ${{ github.token }}
+          TRIAGE_DATABASE_URL: ${{ secrets.TRIAGE_DATABASE_URL }}
         run: python -m triage.delivery
+
 
