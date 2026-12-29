@@ -1,0 +1,43 @@
+name: Review failed PR
+on:
+  workflow_run:
+    workflows: ["Pricing tests"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: triage-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+      cancel-in-progress: false
+    services:
+      ollama:
+        image: ollama/ollama:0.6.8
+        ports:
+          - 11434:11434
+    steps:
+      # The workflow_run SHA is from the default branch. Never execute the PR head.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-agents.txt
+      - name: Load the local inference model
+        run: |
+          curl --fail --retry 3 --retry-all-errors --silent --show-error \
+            http://localhost:11434/api/pull -d '{"name":"qwen2.5:1.5b","stream":false}' \
+            | jq -e '.status == "success"'
+      - name: Investigate, review and post once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m triage.delivery
