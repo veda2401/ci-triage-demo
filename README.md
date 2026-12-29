@@ -20,3 +20,13 @@ python -m triage.agents evidence.json --output diagnosis.json
 ```
 
 The investigator selects evidence by ID and proposes a code-change diagnosis. The reviewer checks quoted text against the snapshot, then independently judges whether the cited log and diff support the explanation. It can request one additional source before escalation. Only an accepted verdict represents a reviewed diagnosis. Escalated proposals are unverified. Both roles use the local Ollama model; neither can modify the repository. Use `--model` to select another installed model with structured output support.
+
+## Format a reviewed PR comment
+
+Pass the diagnosis JSON and a concrete next check to render GitHub Markdown:
+
+```console
+python -m triage.comment diagnosis.json --next-check "Restore the zero-price guard locally and rerun the pricing tests." --output comment.md
+```
+
+Accepted reviews include the likely cause and linked quotations. Escalated reviews show the missing evidence and the requested human check.
