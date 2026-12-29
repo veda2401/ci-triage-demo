@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
-      group: triage-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+      group: triage-${{ github.event.workflow_run.id }}
       cancel-in-progress: false
     services:
       ollama:
@@ -41,3 +41,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -m triage.delivery
+
