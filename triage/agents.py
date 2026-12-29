@@ -102,6 +102,21 @@ def workflow(model, infer=ask):
             matches = [i for i in ids if state["records"][i]["kind"] == kind]
             if len(matches) == 1 and matches[0] not in visible:
                 visible.append(matches[0])
+        records = state["records"]
+        candidate = removed_wrapper(records, [{"id": i} for i in visible])
+        if candidate:
+            citations = []
+            for key in visible:
+                rows = records[key]["text"].splitlines()
+                if records[key]["kind"] == "diff":
+                    changed = [idx for idx, row in enumerate(rows) if row.startswith(("-", "+"))]
+                    quote = "\n".join(rows[changed[0]:changed[-1] + 1])
+                else:
+                    idx = next(idx for idx, row in enumerate(rows) if row.startswith("E ") and "assert " in row)
+                    quote = "\n".join(rows[max(0, idx - 1):idx + 2])
+                citations.append({"id": key, "quote": quote})
+            return {"visible": visible, "proposal": {"cause": candidate, "citations": citations},
+                    "attempts": state.get("attempts", 0) + 1}
         evidence = {i: state["records"][i]["text"][:5000] for i in visible}
         schema = fields(cause=STRING, citations={"type": "array", "items": fields(
             id={"type": "string", "enum": visible or ids}, quote=STRING)})
@@ -185,6 +200,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
